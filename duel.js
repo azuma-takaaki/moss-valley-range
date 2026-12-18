@@ -23,7 +23,7 @@ async function run(fn){
 }
 function close(){
  epoch++;events.length=0;clearTimeout(timeout);clearInterval(watch);stopCamera();
- const old=pc;pc=null;ch=null;old?.close();d.fill(0);last='';solo=false;$('meters').hidden=true;
+ const old=pc;pc=null;ch=null;old?.close();d.fill(0);last='';solo=false;$('meters').hidden=true;$('swap').hidden=true;
  document.body.classList.remove('dueling');$('goal').textContent='';
  panel.hidden=true;pad.fill(0,1);canvas.focus();
 }
@@ -34,11 +34,11 @@ function action(i){
 }
 function menu(){
  if(d[0]){
-  screen(solo?'武器練習':'対戦中',solo?'武器に触れて交換。相手は自動で復活します。':'退出すると相手との接続が切れます。',[['戻る',()=>{panel.hidden=true;d[6]=0;canvas.focus();if(window.paused)pad[8]=1}],[window.muted?'音ON':'消音',()=>action(11)]]);
+  screen(solo?'武器練習':'対戦中',solo?'武器に近づいて「交換」。強化は自動取得。':'退出すると相手との接続が切れます。',[['戻る',()=>{panel.hidden=true;d[6]=0;canvas.focus();if(window.paused)pad[8]=1}],[window.muted?'音ON':'消音',()=>action(11)]]);
   $('cancel').textContent='退出';return;
  }
  close();$('cancel').textContent='閉じる';
- screen('QRで対戦','武器を拾って自動攻撃。HPゼロで再出撃。\n片方が親機、もう片方が参加を選びます。\n接続先の確認にCloudflare STUNを使います。\nQRは対戦相手だけに見せてください。',[['親機になる',()=>start(true)],['参加する',()=>start(false)],['武器練習',()=>{host=true;solo=true;begin()}],['マップ切替',()=>action(9)],['リセット',()=>action(10)],[window.muted?'音ON':'消音',()=>action(11)]]);
+ screen('QRで対戦','視界内で自動攻撃。武器は交換ボタンで取得。\n片方が親機、もう片方が参加を選びます。\n接続先の確認にCloudflare STUNを使います。\nQRは対戦相手だけに見せてください。',[['親機になる',()=>start(true)],['参加する',()=>start(false)],['武器練習',()=>{host=true;solo=true;begin()}],['マップ切替',()=>action(9)],['リセット',()=>action(10)],[window.muted?'音ON':'消音',()=>action(11)]]);
 }
 $('cancel').onclick=()=>{close();if(window.paused)pad[8]=1};$('battle').onclick=menu;
 addEventListener('keydown',e=>{if(!e.repeat&&e.code==='KeyP'&&panel.hidden)menu()});
@@ -51,7 +51,7 @@ function showQR(desc){
  if(!fp||!candidates.length)throw Error(advice);
  const fields=[get('a=ice-ufrag:'),get('a=ice-pwd:'),btoa(String.fromCharCode(...fp.split(':').map(v=>parseInt(v,16)))),get('a=mid:'),get('a=setup:'),get('a=sctp-port:')||'5000',...candidates.map(a=>[a[4],a[5],a[7]==='srflx'?1:0].join(','))];
  const raw=fflate.deflateSync(fflate.strToU8(fields.join('|')));
- const text=(desc.type==='offer'?'MV4O':'MV4A')+btoa(String.fromCharCode(...raw));
+ const text=(desc.type==='offer'?'MV5O':'MV5A')+btoa(String.fromCharCode(...raw));
  const qr=qrcode(0,'M');qr.addData(text);qr.make();code.dataset.modules=qr.getModuleCount();
  code.title='タップで拡大';code.onclick=()=>code.classList.toggle('large');code.innerHTML=qr.createSvgTag({cellSize:4,margin:16,scalable:true});
 }
@@ -68,7 +68,7 @@ async function scan(fn){
    c.width=Math.min(1100,video.videoWidth);c.height=Math.round(c.width*video.videoHeight/video.videoWidth);
    ctx.drawImage(video,0,0,c.width,c.height);
    const hit=jsQR(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height,{inversionAttempts:'dontInvert'});
-   if(hit?.data.startsWith(host?'MV4A':'MV4O')){
+   if(hit?.data.startsWith(host?'MV5A':'MV5O')){
     stopCamera();run(()=>fn(hit.data));return;
    }
    if(hit)$('message').textContent='相手の対戦用QRを映してください。';
@@ -134,6 +134,28 @@ for(const s of [-1,1]){
  add(s*46,0,7,32,11,1);
  add(s*33,s*49,16,6,9,1);
 }
+const cores=[];
+for(const i of [-1,1])for(const j of [-1,1]){
+ add(78*i,23*j,12,22,12);
+ add(99*i,44*j,21,13,17);
+ add(123*i,24*j,13,14,7);
+ add(83*i,71*j,28,12,8);
+ add(48*i,85*j,15,27,15);
+ add(19*i,106*j,22,13,11);
+ add(111*i,103*j,17,21,13);
+ add(68*i,112*j,12,9,5);
+ add(115*i,72*j,14,23,10);
+ add(14*i,74*j,10,16,6);
+ add(98*i,84*j,18,7,12,1);
+ for(const [type,x,h,z] of [[0,90,0,23],[1,102,0,56],[2,129,0,41],[3,98,0,95],[0,69,0,102],[2,31,0,91],[1,54,0,110],[3,34,0,38],[0,61,0,44],[1,76,0,56],[2,30,0,11],[3,46,13,32]]){
+   cores.push([type,x*i,h,z*j]);
+ }
+}
+for(const s of [-1,1])cores.push([0,s*62,0,0],[2,s*109,0,0],[3,0,0,s*89],[1,0,0,s*57]);
+const timers=cores.map(()=>0),names=['攻撃','射程','弾速','HP'];
+const maxHP=p=>100+25*p.up[3];
+const reach=p=>[59,82,11][p.w]*(1+.15*p.up[1]);
+const visible=p=>!!p.seen&&time-p.sightAt<.24;
 const weapons=['マシンガン','バズーカ','ビームソード'];
 let players,time,previous,hudKey,prevHP;
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
@@ -142,18 +164,38 @@ const plus=(a,b,k=1)=>a.map((x,i)=>x+b[i]*k);
 const length=v=>Math.hypot(...v);
 const centre=p=>plus(p.pos,[0,2.25,0]);
 function fighter(i){
- return {pos:[i?30:-30,0,0],yaw:i?270:90,life:1,hp:100,kills:0,w:0,immune:1.6,dead:0,cool:0,vel:[0,0,0],blocked:-1,pick:0};
+ return {pos:[i?72:-72,0,0],yaw:i?270:90,life:1,hp:100,kills:0,w:0,immune:1.6,dead:0,cool:0,vel:[0,0,0],up:[0,0,0,0],pick:0,seen:false,sightAt:-1};
 }
 function begin(){
  clearTimeout(timeout);stopCamera();panel.hidden=true;code.replaceChildren();canvas.focus();pad.fill(0,1);
  document.body.classList.add('dueling');$('cancel').textContent='退出';$('meters').hidden=false;
  time=0;previous=lastRx=performance.now();lastTx=0;hudKey='';prevHP=100;
  players=[fighter(0),fighter(1)];shots.length=events.length=drops.length=0;
- for(const s of [-1,1])drops.push([1,s*16,0,0],[2,0,0,s*10],[0,s*18,4,s*17],[1,s*46,13,-s*32]);
+ for(const s of [-1,1])drops.push([1,s*53,0,0],[2,s*67,0,12*s]);
+ if(solo)players[1].pos=[8,0,0];
+ timers.fill(0);d[700]=cores.length;cores.flat().forEach((x,i)=>d[701+i]=x);
+ lastUp=0;localSight=false;
  d[0]=host?1:2;d[6]=0;d[100]=platforms.length;platforms.flat().forEach((x,i)=>d[101+i]=x);
  sync();
  if(!solo)watch=setInterval(()=>{if(performance.now()-lastRx>15000)fail(advice)},1000);
 }
+let lastUp=0,localSight=false;
+function nearby(p){
+ if(p.dead||p.pick>time)return -1;
+ return drops.findIndex(([w,x,y,z])=>p.w!==w&&Math.abs(y-p.pos[1])<3&&Math.hypot(x-p.pos[0],z-p.pos[2])<6.5);
+}
+function swap(p,i){
+ if(i<0||nearby(p)!==i)return;
+ const old=p.w;p.w=drops[i][0];drops[i][0]=old;p.pick=time+.75;p.cool=time+.18;
+}
+function requestSwap(){
+ if(!d[0]||!panel.hidden||$('swap').hidden)return;
+ const i=nearby(players[host?0:1]);if(i<0)return;
+ if(host)swap(players[0],i);else send([5,d[1],i,drops[i][0]]);
+ canvas.focus();
+}
+$('swap').onclick=requestSwap;
+addEventListener('keydown',e=>{if(!e.repeat&&e.code==='KeyF')requestSwap()});
 function sync(){
  const me=players[host?0:1],opp=players[host?1:0];
  if(me.life!==d[1]){
@@ -162,17 +204,28 @@ function sync(){
  [d[2],d[3],d[4]]=opp.pos;d[5]=opp.yaw;
  d[7]=me.w;d[8]=opp.w;d[9]=+(me.dead>0);d[10]=+(opp.dead>0);
  drops.forEach((r,i)=>r.forEach((v,j)=>d[16+i*4+j]=v));
- const dx=opp.pos[0]-me.pos[0],dz=opp.pos[2]-me.pos[2];
- const turn=(Math.atan2(dx,dz)*180/Math.PI-me.yaw+3600+180)%360-180;
- const guide=opp.dead>0?'撃破':(Math.abs(turn)<30?'':turn>0?'▶ ':'◀ ')+Math.round(Math.hypot(dx,dz))+'m';
+ const dist=length(delta(opp.pos,me.pos));
+ const sight=localSight&&!opp.dead&&!me.dead&&obstacle(centre(me),centre(opp))>=1;
+ d[14]=+sight;d[15]=+!!opp.seen;
+ const pending=nearby(me);
+ $('swap').hidden=pending<0||!panel.hidden;
+ if(pending>=0)$('swap').textContent=weapons[drops[pending][0]]+' に交換'+(mobile?'':' [F]');
+ const guide=opp.dead?'撃破':!sight?'LOST':(dist<=reach(me)?'LOCK ':'射程外 ')+Math.round(dist)+'m';
  const info=me.dead>0?'再出撃 '+Math.ceil(me.dead):weapons[me.w]+(me.immune>0?'　保護中':'');
- const key=[guide,info,me.hp,opp.hp,me.kills,opp.kills].join('|');
+ const key=[guide,info,me.hp,sight?opp.hp:0,me.kills,opp.kills,...me.up].join('|');
  if(hudKey!==key){
   hudKey=key;
   $('goal').textContent=info;
-  $('ownHP').style.width=me.hp+'%';$('foeHP').style.width=opp.hp+'%';
-  $('ownName').textContent='HP '+me.hp+'　撃破 '+me.kills;
-  $('foeName').textContent=(solo?'標的 ':'敵 ')+opp.hp+'  /  '+opp.kills+'　'+guide;
+  $('ownHP').style.width=100*me.hp/maxHP(me)+'%';$('foeHP').style.width=(sight?100*opp.hp/maxHP(opp):0)+'%';
+  $('ownName').textContent='HP '+me.hp+'/'+maxHP(me)+'　撃破 '+me.kills;
+  $('foeName').textContent=(sight?'敵 '+opp.hp+'  ':'')+guide;
+  const total=me.up.reduce((a,b)=>a+b,0);
+  for(let i=0;i<4;i++){
+   const el=$('stat'+i);
+   if(total>lastUp&&el.dataset.lv!==String(me.up[i]))el.animate([{transform:'scale(1.5)',color:'white'},{transform:'scale(1)'}],{duration:650});
+   el.dataset.lv=me.up[i];el.textContent=names[i]+' +'+me.up[i];
+  }
+  lastUp=total;
   if(me.hp<prevHP)$('damage').animate([{opacity:.7},{opacity:0}],{duration:250});
   prevHP=me.hp;
  }
@@ -187,8 +240,8 @@ window.combatPop=()=>{
  if(!host)d[57]=1-d[57];return e[0];
 };
 function packet(){
- const fields=p=>[...p.pos,p.yaw,p.life,p.w,p.hp,p.kills,p.dead,p.immune];
- return [3,...fields(players[0]),...fields(players[1]),...drops.flat()];
+ const fields=p=>[...p.pos,p.yaw,p.life,p.w,p.hp,p.kills,p.dead,p.immune,...p.up,+visible(p)];
+ return [3,...fields(players[0]),...fields(players[1]),...drops.flat(),...timers.map(t=>+(t<=time))];
 }
 function bind(channel){
  ch=channel;
@@ -200,24 +253,26 @@ function bind(channel){
   if(!Array.isArray(v)||!v.every(n=>Number.isFinite(n)&&Math.abs(n)<1e7))return;
   lastRx=performance.now();
   if(host){
-   if(v.length===6&&v[0]===4&&v[1]===players[1].life)move(players[1],...v.slice(2));
-  }else if(v[0]===3&&v.length===53){
+   if(v.length===7&&v[0]===4&&v[1]===players[1].life)move(players[1],...v.slice(2));
+   if(v.length===4&&v[0]===5&&v[1]===players[1].life&&drops[v[2]]?.[0]===v[3])swap(players[1],v[2]);
+  }else if(v[0]===3&&v.length===47+cores.length){
    for(let i=0;i<2;i++){
-    const k=1+i*10,p=players[i];
+    const k=1+i*15,p=players[i];
     p.pos=v.slice(k,k+3);
     [p.yaw,p.life,p.w,p.hp,p.kills,p.dead,p.immune]=v.slice(k+3,k+10);
-    p.w=clamp(p.w|0,0,2);
+    p.w=clamp(p.w|0,0,2);p.up=v.slice(k+10,k+14);p.seen=!!v[k+14];
    }
-   for(let i=0;i<8;i++)drops[i]=v.slice(21+i*4,25+i*4);
+   for(let i=0;i<4;i++)drops[i]=v.slice(31+i*4,35+i*4);
+   cores.forEach((_,i)=>d[1100+i]=v[47+i]);
    sync();
   }else if((v[0]===1||v[0]===2)&&v.length===10&&[0,1].includes(v[8])&&events.length<96)events.push(v);
  };
 }
-function move(p,x,y,z,yaw){
- if(p.dead>0||Math.abs(x)>70.1||Math.abs(z)>65.1||y<0||y>35)return;
+function move(p,x,y,z,yaw,seen){
+ if(p.dead>0||Math.abs(x)>140.1||Math.abs(z)>130.1||y<0||y>35)return;
  const pos=[x,y,z],dt=Math.max(.025,time-(p.stamp||0));
  p.vel=delta(pos,p.pos).map((v,i)=>.4*p.vel[i]+.6*clamp(v/dt,-44,44));
- p.stamp=time;p.pos=pos;p.yaw=yaw%360;
+ p.seen=!!seen;p.sightAt=time;p.stamp=time;p.pos=pos;p.yaw=yaw%360;
 }
 function collide(a,b,box){
  let lo=0,hi=1;
@@ -236,28 +291,29 @@ function obstacle(a,b){
 }
 function pickup(p){
  const [x,y,z]=p.pos;
- if(p.blocked>=0&&length(delta(p.pos,drops[p.blocked].slice(1)))>4.5)p.blocked=-1;
- if(p.pick>time)return;
- for(let i=0;i<drops.length;i++){
-  const [w,u,h,v]=drops[i];
-  if(i===p.blocked||p.w===w||Math.abs(y-h)>2.3||Math.hypot(x-u,z-v)>2.9)continue;
-  drops[i]=[p.w,u,h,v];p.w=w;p.blocked=i;p.pick=time+.4;p.cool=time+.12;break;
+ for(let i=0;i<cores.length;i++){
+  const [type,u,h,v]=cores[i];
+  if(timers[i]>time||Math.abs(y-h)>3.6||Math.hypot(x-u,z-v)>3.1)continue;
+  if(p.up[type]===6&&(type!==3||p.hp===maxHP(p)))continue;
+  p.up[type]=Math.min(6,p.up[type]+1);
+  if(type===3)p.hp=Math.min(maxHP(p),p.hp+55);
+  timers[i]=time+24;
  }
 }
 function fire(i){
  const p=players[i],o=players[1-i],w=p.w;
  if(p.dead>0||o.dead>0||p.immune>0||o.immune>0||p.cool>time)return;
  const a=centre(p),target=centre(o),dist=length(delta(target,a));
- if(dist>[56,78,7.6][w]||obstacle(a,target)<1)return;
- const speed=[102,29,140][w];
- const lead=plus(target,o.vel,Math.min(.38,dist/speed)*.84);
+ if(!visible(p)||dist>reach(p)||obstacle(a,target)<1)return;
+ const speed=[100,43,235][w]*(1+.22*p.up[2]);
+ const lead=plus(target,o.vel,Math.min(w===1?.49:.38,dist/speed)*.84);
  const dir=delta(lead,a),unit=dir.map(n=>n/Math.max(.01,length(dir)));
- const end=plus(a,unit,Math.min(dist+(w===1?5:10),[63,83,8][w]));
+ const end=plus(a,unit,Math.min(w===1?length(dir):dist+8,reach(p)+1));
  const impact=plus(a,delta(end,a),Math.min(1,obstacle(a,end)));
  const duration=length(delta(impact,a))/speed;
  event([1,w,...a,...impact,i,duration]);
- p.cool=time+[.105,1.72,.54][w];
- shots.push({a,b:impact,i,w,duration:Math.max(.02,duration),age:0});
+ p.cool=time+[.098,1.37,.49][w]/(w===2?1+.1*p.up[2]:1);
+ shots.push({a,b:impact,i,w,power:1+.19*p.up[0],radius:10+p.up[1],duration:Math.max(.02,duration),age:0});
 }
 function hit(p,n,i){
  if(p.dead>0||p.immune>0)return;
@@ -274,14 +330,16 @@ function advance(dt){
   if(p.dead>0){
    p.dead=Math.max(0,p.dead-dt);
    if(!p.dead){
-    const x=players[1-i].pos[0]>=0?-53:53;
-    p.pos=[x,0,0];p.yaw=x<0?90:270;p.hp=100;p.life++;p.immune=2;p.vel=[0,0,0];p.blocked=-1;
+    const x=players[1-i].pos[0]>=0?-95:95;
+    p.up=p.up.map(n=>Math.ceil(n*.5));
+    p.pos=[x,0,0];p.yaw=x<0?90:270;p.hp=maxHP(p);p.life++;p.immune=2;p.vel=[0,0,0];p.seen=false;
    }
    continue;
   }
   p.immune=Math.max(0,p.immune-dt);pickup(p);
   if(!solo||!i)fire(i);
  }
+ cores.forEach((_,i)=>d[1100+i]=+(timers[i]<=time));
  for(let j=shots.length-1;j>=0;j--){
   const s=shots[j],o=players[1-s.i],q=delta(s.b,s.a);
   const from=plus(s.a,q,s.age/s.duration);
@@ -291,23 +349,26 @@ function advance(dt){
   if(f===Infinity&&s.age<s.duration)continue;
   const at=f===Infinity?to:plus(from,delta(to,from),f);
   if(f!==Infinity||s.w===1||obstacle(from,s.b)<=1)event([2,s.w,...at,0,0,0,s.i,0]);
-  if(f!==Infinity)hit(o,[5,64,82][s.w],s.i);
+  if(f!==Infinity)hit(o,Math.round([5,79,92][s.w]*s.power),s.i);
   else if(s.w===1){
    const dist=length(delta(at,centre(o)));
-   if(dist<8&&obstacle(plus(at,q,-.005),centre(o))>=1)hit(o,Math.ceil(44*(1-dist/8)),s.i);
+   if(dist<s.radius&&obstacle(plus(at,q,-.005),centre(o))>=1)hit(o,Math.ceil(65*s.power*(1-dist/s.radius)),s.i);
   }
   shots.splice(j,1);
  }
 }
-window.duelPose=(x,y,z,a)=>{
+window.duelPose=(x,y,z,a,seen)=>{
  if(!d[0])return;
+ localSight=!!seen&&panel.hidden;
  const now=performance.now();
  if(host){
-  if(now-lastTx>=35)move(players[0],x,y,z,a);
+  if(now-lastTx>=35)move(players[0],x,y,z,a,localSight);
   advance(clamp((now-previous)/1000,0,.1));previous=now;sync();
  }
  if(now-lastTx<35)return;
  lastTx=now;
- if(!solo)send(host?packet():[4,d[1],x,y,z,a%360]);
+ if(!solo)send(host?packet():[4,d[1],x,y,z,a%360,+localSight]);
 };
 })();
+
+
