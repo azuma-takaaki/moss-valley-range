@@ -18,24 +18,22 @@ button.on,button:active{background:#ffd566;color:#13252a}
 #stick{width:116px;height:116px;border-radius:50%;background:#11233366;display:grid;place-items:center}
 #knob{width:52px;height:52px;border-radius:50%;background:#ffffff88;border:2px solid white;pointer-events:none}
 footer{align-items:end;margin:0 2vw}
-section{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-section button{width:clamp(50px,15vh,70px);height:clamp(50px,15vh,70px);padding:0;border-radius:50%;background:#0b2339a8}
-#jet{grid-row:span 2;height:100%;border-radius:36px;color:#ffdc86;border-color:#ffce56}
 #help{margin:auto auto 0;font-size:13px}
-#aim{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-shadow:0 1px 3px black;font-size:22px}
 body:not(.touch) footer,body:not(.touch) nav,.touch #help,[hidden]{display:none!important}
-@media(orientation:portrait){header{flex-direction:column}footer{margin:0}section{gap:4px}section button{width:15vw;height:15vw}#stick{width:32vw;height:32vw}nav{align-self:flex-end}}
+@media(orientation:portrait){header{flex-direction:column}footer{margin:0}#stick{width:32vw;height:32vw}nav{align-self:flex-end}}
+#jet{width:clamp(90px,25vmin,116px);aspect-ratio:1;border-radius:50%;border:2px solid #ffce56;color:#ffdc86;background:#102431ce;line-height:1.7;margin:0 1vw 7px;font-size:15px}
+#jet.on{background:#ffce56;color:#102431}
+#jet span{display:block;font-size:10px}
 </style>
 <canvas id="game" tabindex="0"></canvas>
 <div id="play" hidden>
 <header><article><div id="goal"></div><div id="speed"></div></article>
 <nav><button data-i="9">切替</button><button data-i="10">リセット</button><button id="sound" data-i="11">音</button><button id="stop" data-i="8">停止</button></nav></header>
-<div id="aim">＋</div>
 <div id="help">WASD 移動　Space 跳躍・長押し噴射　Ctrl 制動　J 突進　F 連結　左クリック 射撃　Tab 切替　R リセット　M 音　Esc 停止</div>
 <footer><div id="stick"><div id="knob"></div></div>
-<section><button data-i="12">連結</button><button data-i="5">射撃</button><button id="jet" data-i="6">跳躍<br>長押し<br>噴射</button><button data-i="7">制動</button><button data-i="13">突進</button></section></footer></div>
+<button id="jet" data-i="6">ジャンプ<span>長押しで噴射</span></button></footer></div>
 <div id="load"><small>02 A　 /　 RANGE</small><h1>MOSS VALLEY</h1><progress max="1" value="0"></progress><p id="note">読み込み中</p></div>
-<script src="Build/Site.loader.js"></script>
+<script src="Build/Site.loader.js?v=2"></script>
 <script>
 const $=id=>document.getElementById(id), canvas=$('game'),mobile=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
 window.pad=Array(16).fill(0);pad[0]=+mobile;
@@ -66,8 +64,9 @@ if(mobile){
  drag(canvas,e=>{x=e.clientX;y=e.clientY},e=>{pad[3]+=(e.clientX-x)*.26;pad[4]+=(e.clientY-y)*.18;x=e.clientX;y=e.clientY},()=>{});
  document.querySelectorAll('button').forEach(b=>{
  const i=+b.dataset.i;
- drag(b,()=>{pad[i]=1;if(i===6)pad[14]=1;if(i===5)pad[15]=1;b.classList.add('on')},()=>{},()=>{if(i<8)pad[i]=0;b.classList.remove('on')});
+ drag(b,()=>{pad[i]=1;if(i===6)pad[14]=1;b.classList.add('on')},()=>{},()=>{if(i<8)pad[i]=0;b.classList.remove('on')});
  });
 }
-createUnityInstance(canvas,{dataUrl:'Build/Site.data.unityweb',frameworkUrl:'Build/Site.framework.js.unityweb',codeUrl:'Build/Site.wasm.unityweb',streamingAssetsUrl:'StreamingAssets',companyName:'G08',productName:'Moss Valley - Range',productVersion:'1',devicePixelRatio:mobile?Math.min(1.35,1100/Math.max(innerWidth,innerHeight)):1},v=>document.querySelector('progress').value=v).then(()=>canvas.focus()).catch(e=>{$('note').innerText='起動エラー '+e});
+createUnityInstance(canvas,{dataUrl:'Build/Site.data.unityweb?v=2',frameworkUrl:'Build/Site.framework.js.unityweb?v=2',codeUrl:'Build/Site.wasm.unityweb?v=2',streamingAssetsUrl:'StreamingAssets',companyName:'G08',productName:'Moss Valley - Range',productVersion:'1',devicePixelRatio:mobile?Math.min(1.35,1100/Math.max(innerWidth,innerHeight)):1},v=>document.querySelector('progress').value=v).then(()=>canvas.focus()).catch(e=>{$('note').innerText='起動エラー '+e});
 </script></html>
+
