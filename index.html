@@ -42,17 +42,32 @@ body.dueling [data-i="9"],body.dueling [data-i="10"]{display:none}
 #goal:empty{display:none}
 #goal{color:#ffdc86;background:#102431ce;padding:7px 10px;border-radius:8px;font-size:13px}
 header{justify-content:flex-start;align-items:flex-start}
+#meters{position:absolute;top:max(51px,calc(env(safe-area-inset-top) + 42px));left:max(14px,env(safe-area-inset-left));display:flex;gap:10px;background:#0b1d29dc;border-radius:8px;padding:5px 10px 8px;font:11px system-ui}
+#meters strong{letter-spacing:.04em}
+.bar{width:clamp(90px,15vw,160px);height:7px;background:#091219;border-radius:2px;margin-top:4px;overflow:hidden}
+.bar i{height:100%;display:block;transition:width .13s;background:#64fbe4}
+#foeHP{background:#ff8450}
+#damage{position:fixed;inset:0;opacity:0;box-shadow:inset 0 0 60px 12px #ff5024}
+#code{cursor:zoom-in}
+#code.large{position:fixed;inset:0;display:grid;place-items:center;background:white;z-index:3;cursor:zoom-out}
+#code.large svg{width:97vmin;height:97vmin}
+body.dueling #help{font-size:0}
+body.dueling #help:after{font-size:13px;content:'WASD 移動　Space 跳躍・噴射　武器に触れて交換　射程内で自動攻撃　P メニュー'}
+@media(orientation:portrait){body.dueling header{flex-direction:row}#meters{top:max(54px,calc(env(safe-area-inset-top) + 42px))}#goal{font-size:11px}}
+@media(max-height:430px){#pair p{font-size:12px;margin:6px 0}#pair main{max-width:48vw}#pair button{padding:6px 9px;min-height:36px;margin:3px}}
 </style>
 <canvas id="game" tabindex="0"></canvas>
 <div id="play" hidden>
 <header><button id="battle" aria-label="メニューを開く"><span id="speed"></span></button><div id="goal"></div></header>
+<div id="meters" hidden><div><strong id="ownName"></strong><div class="bar"><i id="ownHP"></i></div></div><div><strong id="foeName"></strong><div class="bar"><i id="foeHP"></i></div></div></div>
+<div id="damage"></div>
 <div id="help">P 対戦　WASD 移動　Space 跳躍・長押し噴射　Ctrl 制動　J 突進　F 連結　左クリック 射撃　Tab 切替　R リセット　M 音　Esc 停止</div>
 <footer><div id="stick"><div id="knob"></div></div>
 <button id="jet" data-i="6">ジャンプ<span>長押しで噴射</span></button></footer></div>
 <div id="load"><small>02 A　 /　 RANGE</small><h1>MOSS VALLEY</h1><progress max="1" value="0"></progress><p id="note">読み込み中</p></div>
 <div id="pair" hidden><div id="code"></div><video playsinline muted autoplay hidden></video><main><small>RANGE　/　1 VS 1</small><h2 id="heading"></h2><p id="message"></p><div id="actions"></div><button id="cancel">閉じる</button></main></div>
 <script src="qr.js"></script><script src="scan.js"></script><script src="zip.js"></script>
-<script src="Build/Site.loader.js?v=3"></script>
+<script src="Build/Site.loader.js?v=4"></script>
 <script>
 const $=id=>document.getElementById(id), canvas=$('game'),mobile=matchMedia('(pointer:coarse)').matches||navigator.maxTouchPoints>0;
 window.pad=Array(16).fill(0);pad[0]=+mobile;
@@ -86,8 +101,8 @@ if(mobile){
  drag(b,()=>{pad[i]=1;if(i===6)pad[14]=1;b.classList.add('on')},()=>{},()=>{if(i<8)pad[i]=0;b.classList.remove('on')});
  });
 }
-</script><script src="duel.js?v=3"></script><script>
-createUnityInstance(canvas,{dataUrl:'Build/Site.data.unityweb?v=3',frameworkUrl:'Build/Site.framework.js.unityweb?v=3',codeUrl:'Build/Site.wasm.unityweb?v=3',streamingAssetsUrl:'StreamingAssets',companyName:'G08',productName:'Moss Valley - Range',productVersion:'1',devicePixelRatio:mobile?Math.min(1.35,1100/Math.max(innerWidth,innerHeight)):1},v=>document.querySelector('progress').value=v).then(()=>canvas.focus()).catch(e=>{$('note').innerText='起動エラー '+e});
+</script><script src="duel.js?v=4"></script><script>
+createUnityInstance(canvas,{dataUrl:'Build/Site.data.unityweb?v=4',frameworkUrl:'Build/Site.framework.js.unityweb?v=4',codeUrl:'Build/Site.wasm.unityweb?v=4',streamingAssetsUrl:'StreamingAssets',companyName:'G08',productName:'Moss Valley - Range',productVersion:'1',devicePixelRatio:mobile?Math.min(1.35,1100/Math.max(innerWidth,innerHeight)):1},v=>document.querySelector('progress').value=v).then(()=>canvas.focus()).catch(e=>{$('note').innerText='起動エラー '+e});
 </script></html>
 
 

@@ -2,13 +2,13 @@
 window.duelState=[0,0,0,0,0,0,0];
 (()=>{
 const d=duelState, panel=$('pair'),video=panel.querySelector('video'),code=$('code');
-let countdown,pc,ch,host=false,stream,epoch=0,timeout,watch,score=[0,0],mine,other,lastRx,lastTx,ready,finish=false;
+let pc,ch,host=false,stream,epoch=0,timeout,watch,lastRx,lastTx,solo=false;
 function stopCamera(){
  if(stream)stream.getTracks().forEach(t=>t.stop());
  stream=null; video.srcObject=null;video.hidden=true;
 }
 function screen(title,msg,buttons=[]){
- stopCamera();code.replaceChildren();panel.hidden=false;d[6]=1;
+ stopCamera();code.classList.remove("large");code.replaceChildren();panel.hidden=false;d[6]=1;
  document.exitPointerLock?.();
  $('heading').textContent=title;$('message').textContent=msg;
  $('actions').replaceChildren();
@@ -22,8 +22,8 @@ async function run(fn){
  try{await fn()}catch(e){if(id===epoch)fail(e.name==='NotAllowedError'?'カメラの許可を確認してください。':e.message||'接続できませんでした。')}
 }
 function close(){
- epoch++;clearTimeout(countdown);clearTimeout(timeout);clearInterval(watch);stopCamera();
- const old=pc;pc=null;ch=null;old?.close();d.fill(0);last='';finish=false;
+ epoch++;events.length=0;clearTimeout(timeout);clearInterval(watch);stopCamera();
+ const old=pc;pc=null;ch=null;old?.close();d.fill(0);last='';solo=false;$('meters').hidden=true;
  document.body.classList.remove('dueling');$('goal').textContent='';
  panel.hidden=true;pad.fill(0,1);canvas.focus();
 }
@@ -34,20 +34,26 @@ function action(i){
 }
 function menu(){
  if(d[0]){
-  screen('対戦中','退出すると相手との接続が切れます。',[['戻る',()=>{panel.hidden=true;d[6]=0;canvas.focus();if(window.paused)pad[8]=1}],[window.muted?'音ON':'消音',()=>action(11)]]);
+  screen(solo?'武器練習':'対戦中',solo?'武器に触れて交換。相手は自動で復活します。':'退出すると相手との接続が切れます。',[['戻る',()=>{panel.hidden=true;d[6]=0;canvas.focus();if(window.paused)pad[8]=1}],[window.muted?'音ON':'消音',()=>action(11)]]);
   $('cancel').textContent='退出';return;
  }
  close();$('cancel').textContent='閉じる';
- screen('QRで対戦','体当たり・踏みつけで先に3点！\n片方が親機、もう片方が参加を選びます。\n接続先の確認にCloudflare STUNを使います。\nQRは対戦相手だけに見せてください。',[['親機になる',()=>start(true)],['参加する',()=>start(false)],['マップ切替',()=>action(9)],['リセット',()=>action(10)],[window.muted?'音ON':'消音',()=>action(11)]]);
+ screen('QRで対戦','武器を拾って自動攻撃。HPゼロで再出撃。\n片方が親機、もう片方が参加を選びます。\n接続先の確認にCloudflare STUNを使います。\nQRは対戦相手だけに見せてください。',[['親機になる',()=>start(true)],['参加する',()=>start(false)],['武器練習',()=>{host=true;solo=true;begin()}],['マップ切替',()=>action(9)],['リセット',()=>action(10)],[window.muted?'音ON':'消音',()=>action(11)]]);
 }
 $('cancel').onclick=()=>{close();if(window.paused)pad[8]=1};$('battle').onclick=menu;
 addEventListener('keydown',e=>{if(!e.repeat&&e.code==='KeyP'&&panel.hidden)menu()});
 addEventListener('pagehide',close);
 function showQR(desc){
- const raw=fflate.deflateSync(fflate.strToU8(desc.sdp));
- const text=(desc.type==='offer'?'MV3O':'MV3A')+btoa(String.fromCharCode(...raw));
- const qr=qrcode(0,'M');qr.addData(text);qr.make();
- code.innerHTML=qr.createSvgTag({cellSize:4,margin:16,scalable:true});
+ const lines=desc.sdp.trim().split(/\r?\n/);
+ const get=k=>lines.find(l=>l.startsWith(k))?.slice(k.length);
+ const fp=get('a=fingerprint:sha-256 ');
+ const candidates=lines.filter(l=>l.startsWith('a=candidate:')).map(l=>l.split(' ')).filter(a=>a[2].toLowerCase()==='udp'&&a[1]==='1');
+ if(!fp||!candidates.length)throw Error(advice);
+ const fields=[get('a=ice-ufrag:'),get('a=ice-pwd:'),btoa(String.fromCharCode(...fp.split(':').map(v=>parseInt(v,16)))),get('a=mid:'),get('a=setup:'),get('a=sctp-port:')||'5000',...candidates.map(a=>[a[4],a[5],a[7]==='srflx'?1:0].join(','))];
+ const raw=fflate.deflateSync(fflate.strToU8(fields.join('|')));
+ const text=(desc.type==='offer'?'MV4O':'MV4A')+btoa(String.fromCharCode(...raw));
+ const qr=qrcode(0,'M');qr.addData(text);qr.make();code.dataset.modules=qr.getModuleCount();
+ code.title='タップで拡大';code.onclick=()=>code.classList.toggle('large');code.innerHTML=qr.createSvgTag({cellSize:4,margin:16,scalable:true});
 }
 async function scan(fn){
  const id=epoch;
@@ -62,7 +68,7 @@ async function scan(fn){
    c.width=Math.min(1100,video.videoWidth);c.height=Math.round(c.width*video.videoHeight/video.videoWidth);
    ctx.drawImage(video,0,0,c.width,c.height);
    const hit=jsQR(ctx.getImageData(0,0,c.width,c.height).data,c.width,c.height,{inversionAttempts:'dontInvert'});
-   if(hit?.data.startsWith(host?'MV3A':'MV3O')){
+   if(hit?.data.startsWith(host?'MV4A':'MV4O')){
     stopCamera();run(()=>fn(hit.data));return;
    }
    if(hit)$('message').textContent='相手の対戦用QRを映してください。';
@@ -73,7 +79,16 @@ async function scan(fn){
 }
 function read(text){
  const bytes=Uint8Array.from(atob(text.slice(4)),x=>x.charCodeAt(0));
- const sdp=fflate.strFromU8(fflate.inflateSync(bytes,{out:new Uint8Array(16384)}));
+ const fields=fflate.strFromU8(fflate.inflateSync(bytes,{out:new Uint8Array(4096)})).split('|');
+ const [u,p,fp,mid,role,port,...routes]=fields;
+ if(![u,p,mid].every(v=>/^[A-Za-z0-9+\/_-]{1,256}$/.test(v))||!['active','passive','actpass'].includes(role)||!/^\d{1,5}$/.test(port)||atob(fp).length!==32||!routes.length)throw Error('QRの形式が違います');
+ const fingerprint=Array.from(atob(fp),x=>x.charCodeAt(0).toString(16).padStart(2,'0')).join(':').toUpperCase();
+ const ice=routes.map((v,i)=>{
+  const [ip,num,type]=v.split(',');
+  if(!/^[a-zA-Z0-9.:-]{1,100}$/.test(ip)||!/^\d{1,5}$/.test(num)||+num>65535)throw Error('QRの形式が違います');
+  return 'a=candidate:'+(i+1)+' 1 UDP '+((+type?1694498815:2122260223)-i)+' '+ip+' '+num+' typ '+(+type?'srflx raddr 0.0.0.0 rport 0':'host');
+ });
+ const sdp=['v=0','o=- 123456 2 IN IP4 127.0.0.1','s=-','t=0 0','a=group:BUNDLE '+mid,'m=application 9 UDP/DTLS/SCTP webrtc-datachannel','c=IN IP4 0.0.0.0',...ice,'a=ice-ufrag:'+u,'a=ice-pwd:'+p,'a=fingerprint:sha-256 '+fingerprint,'a=setup:'+role,'a=mid:'+mid,'a=sctp-port:'+port,'a=max-message-size:65536','a=end-of-candidates',''].join('\r\n');
  if(!sdp.startsWith('v=0')||sdp.length>=16384||!/^m=application /m.test(sdp)||/^m=(?!application )/m.test(sdp))throw Error('QRが正しくありません。');
  return {type:host?'answer':'offer',sdp};
 }
@@ -97,71 +112,202 @@ async function make(peer){
  });
  if(pc!==peer)return;
  if(!peer.localDescription.sdp.includes('a=candidate:'))throw Error(advice);
- if(host)screen('① 親機のQR','相手が読み取ったら、下のボタンを押します。',[['返信QRを読む',()=>scan(async text=>{
+ if(host)screen('① 親機のQR','QRをタップで拡大・縮小。読み取り後、返信QRを読みます。',[['返信QRを読む',()=>scan(async text=>{
   screen('接続中','相手と直接接続しています…');waitConnect();await peer.setRemoteDescription(read(text));
  })]]);
  else {timeout=setTimeout(()=>fail(advice),90000);screen('② 返信QR','親機にこのQRを読み取ってもらってください。\nつながると自動で開始します。');}
  showQR(peer.localDescription);
 }
-function label(){
- const a=score[host?0:1],b=score[host?1:0];
- $('goal').textContent='自分 '+a+'  −  '+b+' 相手　'+(a>=3?'勝利！':b>=3?'敗北':'体当たりで3点先取');
+// Arena coordinates are relative to the centre of the harbour.
+const platforms=[],drops=[],events=[],shots=[];
+const add=(x,z,w,l,h,depth=h)=>platforms.push([x,h-depth/2,z,w,depth,l]);
+for(const i of [-1,1])for(const j of [-1,1]){
+ add(i*18,j*17,11,12,4);
+ add(i*31,j*25,12,13,8);
+ add(i*46,j*32,16,15,13);
+ add(i*57,j*13,12,9,6);
+ add(i*19,j*49,15,12,6);
+ add(i*47,j*51,11,11,8);
 }
-function resetRound(id){
- d[1]=id;d[2]=host?10:-10;d[3]=0;d[4]=-26;d[5]=host?270:90;
- mine=other=null;ready=performance.now()+1450;label();
- if(Math.max(...score)<3){
-  d[6]=1;pad.fill(0,1);
-  $('goal').textContent+='　READY';
-  clearTimeout(countdown);
-  countdown=setTimeout(()=>{if(panel.hidden)d[6]=0;label()},1200);
+for(const s of [-1,1]){
+ add(0,s*17,25,6,5,1);
+ add(s*46,0,7,32,11,1);
+ add(s*33,s*49,16,6,9,1);
+}
+const weapons=['マシンガン','バズーカ','ビームソード'];
+let players,time,previous,hudKey,prevHP;
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const delta=(a,b)=>a.map((x,i)=>x-b[i]);
+const plus=(a,b,k=1)=>a.map((x,i)=>x+b[i]*k);
+const length=v=>Math.hypot(...v);
+const centre=p=>plus(p.pos,[0,2.25,0]);
+function fighter(i){
+ return {pos:[i?30:-30,0,0],yaw:i?270:90,life:1,hp:100,kills:0,w:0,immune:1.6,dead:0,cool:0,vel:[0,0,0],blocked:-1,pick:0};
+}
+function begin(){
+ clearTimeout(timeout);stopCamera();panel.hidden=true;code.replaceChildren();canvas.focus();pad.fill(0,1);
+ document.body.classList.add('dueling');$('cancel').textContent='退出';$('meters').hidden=false;
+ time=0;previous=lastRx=performance.now();lastTx=0;hudKey='';prevHP=100;
+ players=[fighter(0),fighter(1)];shots.length=events.length=drops.length=0;
+ for(const s of [-1,1])drops.push([1,s*16,0,0],[2,0,0,s*10],[0,s*18,4,s*17],[1,s*46,13,-s*32]);
+ d[0]=host?1:2;d[6]=0;d[100]=platforms.length;platforms.flat().forEach((x,i)=>d[101+i]=x);
+ sync();
+ if(!solo)watch=setInterval(()=>{if(performance.now()-lastRx>15000)fail(advice)},1000);
+}
+function sync(){
+ const me=players[host?0:1],opp=players[host?1:0];
+ if(me.life!==d[1]){
+  d[1]=me.life;d[11]=me.pos[0];d[12]=me.pos[2];d[13]=me.yaw;
  }
- if(Math.max(...score)>=3){
-  finish=true;clearInterval(watch);
-  screen(score[host?0:1]===3?'勝利！':'敗北',score[host?0:1]+'  −  '+score[host?1:0]+'　対戦終了');
-  $('cancel').textContent='ひとりに戻る';
+ [d[2],d[3],d[4]]=opp.pos;d[5]=opp.yaw;
+ d[7]=me.w;d[8]=opp.w;d[9]=+(me.dead>0);d[10]=+(opp.dead>0);
+ drops.forEach((r,i)=>r.forEach((v,j)=>d[16+i*4+j]=v));
+ const dx=opp.pos[0]-me.pos[0],dz=opp.pos[2]-me.pos[2];
+ const turn=(Math.atan2(dx,dz)*180/Math.PI-me.yaw+3600+180)%360-180;
+ const guide=opp.dead>0?'撃破':(Math.abs(turn)<30?'':turn>0?'▶ ':'◀ ')+Math.round(Math.hypot(dx,dz))+'m';
+ const info=me.dead>0?'再出撃 '+Math.ceil(me.dead):weapons[me.w]+(me.immune>0?'　保護中':'');
+ const key=[guide,info,me.hp,opp.hp,me.kills,opp.kills].join('|');
+ if(hudKey!==key){
+  hudKey=key;
+  $('goal').textContent=info;
+  $('ownHP').style.width=me.hp+'%';$('foeHP').style.width=opp.hp+'%';
+  $('ownName').textContent='HP '+me.hp+'　撃破 '+me.kills;
+  $('foeName').textContent=(solo?'標的 ':'敵 ')+opp.hp+'  /  '+opp.kills+'　'+guide;
+  if(me.hp<prevHP)$('damage').animate([{opacity:.7},{opacity:0}],{duration:250});
+  prevHP=me.hp;
  }
+}
+function send(v){
+ if(ch?.readyState==='open'&&ch.bufferedAmount<65536)ch.send(JSON.stringify(v));
+}
+function event(a){if(events.length<96)events.push(a);if(!solo)send(a)}
+window.combatPop=()=>{
+ const e=events.shift();if(!e)return 0;
+ for(let i=1;i<e.length;i++)d[49+i]=e[i];
+ if(!host)d[57]=1-d[57];return e[0];
+};
+function packet(){
+ const fields=p=>[...p.pos,p.yaw,p.life,p.w,p.hp,p.kills,p.dead,p.immune];
+ return [3,...fields(players[0]),...fields(players[1]),...drops.flat()];
 }
 function bind(channel){
  ch=channel;
- channel.onclose=()=>{if(channel===ch&&!finish)fail('相手との通信が切れました。')};
- channel.onopen=()=>{
-  if(ch!==channel)return;
-  clearTimeout(timeout);stopCamera();panel.hidden=true;code.replaceChildren();canvas.focus();pad.fill(0,1);
-  document.body.classList.add('dueling');$('cancel').textContent='退出';
-  score=[0,0];d[0]=host?1:2;d[6]=0;lastTx=0;lastRx=performance.now();resetRound(1);
-  watch=setInterval(()=>{if(performance.now()-lastRx>12000)fail(advice)},1000);
- };
+ channel.onclose=()=>{if(channel===ch)fail('相手との通信が切れました。')};
+ channel.onopen=()=>{if(ch===channel)begin()};
  channel.onmessage=e=>{
-  if(ch!==channel||finish||typeof e.data!=='string'||e.data.length>180)return;
+  if(ch!==channel||typeof e.data!=='string'||e.data.length>1800)return;
   let v;try{v=JSON.parse(e.data)}catch{return}
-  if(!Array.isArray(v)||!v.every(Number.isFinite))return;
-  const [id,x,y,z,a]=v;
-  if(!host&&v.length===3&&id===d[1]+1&&[x,y].every(n=>Number.isInteger(n)&&n>=0&&n<=3)){
-   score=[x,y];resetRound(id);return;
-  }
-  if(v.length!==5||id!==d[1]||Math.abs(x)>14.1||y<0||y>35||z< -35.1||z> -16.9)return;
-  lastRx=performance.now();d[2]=x;d[3]=y;d[4]=z;d[5]=a;
-  other=track(other,x,y,z);check();
+  if(!Array.isArray(v)||!v.every(n=>Number.isFinite(n)&&Math.abs(n)<1e7))return;
+  lastRx=performance.now();
+  if(host){
+   if(v.length===6&&v[0]===4&&v[1]===players[1].life)move(players[1],...v.slice(2));
+  }else if(v[0]===3&&v.length===53){
+   for(let i=0;i<2;i++){
+    const k=1+i*10,p=players[i];
+    p.pos=v.slice(k,k+3);
+    [p.yaw,p.life,p.w,p.hp,p.kills,p.dead,p.immune]=v.slice(k+3,k+10);
+    p.w=clamp(p.w|0,0,2);
+   }
+   for(let i=0;i<8;i++)drops[i]=v.slice(21+i*4,25+i*4);
+   sync();
+  }else if((v[0]===1||v[0]===2)&&v.length===10&&[0,1].includes(v[8])&&events.length<96)events.push(v);
  };
 }
-function track(prev,x,y,z){
- const t=performance.now(),dt=prev?Math.max(.018,(t-prev.t)/1000):1;
- return {x,y,z,t,vx:prev?(x-prev.x)/dt:0,vz:prev?(z-prev.z)/dt:0};
+function move(p,x,y,z,yaw){
+ if(p.dead>0||Math.abs(x)>70.1||Math.abs(z)>65.1||y<0||y>35)return;
+ const pos=[x,y,z],dt=Math.max(.025,time-(p.stamp||0));
+ p.vel=delta(pos,p.pos).map((v,i)=>.4*p.vel[i]+.6*clamp(v/dt,-44,44));
+ p.stamp=time;p.pos=pos;p.yaw=yaw%360;
 }
-function check(){
- if(!host||!mine||!other||performance.now()<ready||finish)return;
- const x=other.x-mine.x,z=other.z-mine.z,h=mine.y-other.y,r=Math.hypot(x,z);
- if(r>3.5||Math.abs(h)>4.1)return;
- const a=(mine.vx*x+mine.vz*z)/Math.max(.1,r),b=-(other.vx*x+other.vz*z)/Math.max(.1,r);
- if(Math.abs(h)<1.6&&Math.max(a,b)<4)return;
- if(Math.abs(h)<1.6&&Math.abs(a-b)<2){ch.send(JSON.stringify([d[1]+1,...score]));resetRound(d[1]+1);return}
- score[Math.abs(h)>=1.6?(h>0?0:1):(a>b?0:1)]++;
- ch.send(JSON.stringify([d[1]+1,...score]));resetRound(d[1]+1);
+function collide(a,b,box){
+ let lo=0,hi=1;
+ for(let k=0;k<3;k++){
+  const v=b[k]-a[k],r=box[k+3]/2,o=box[k]-a[k];
+  if(Math.abs(v)<1e-6){if(Math.abs(o)>r)return Infinity;continue}
+  const t=o/v,s=r/Math.abs(v);
+  lo=Math.max(lo,t-s);hi=Math.min(hi,t+s);if(lo>hi)return Infinity;
+ }
+ return lo;
+}
+function obstacle(a,b){
+ let f=Infinity;
+ for(const box of platforms)f=Math.min(f,collide(a,b,box));
+ return f;
+}
+function pickup(p){
+ const [x,y,z]=p.pos;
+ if(p.blocked>=0&&length(delta(p.pos,drops[p.blocked].slice(1)))>4.5)p.blocked=-1;
+ if(p.pick>time)return;
+ for(let i=0;i<drops.length;i++){
+  const [w,u,h,v]=drops[i];
+  if(i===p.blocked||p.w===w||Math.abs(y-h)>2.3||Math.hypot(x-u,z-v)>2.9)continue;
+  drops[i]=[p.w,u,h,v];p.w=w;p.blocked=i;p.pick=time+.4;p.cool=time+.12;break;
+ }
+}
+function fire(i){
+ const p=players[i],o=players[1-i],w=p.w;
+ if(p.dead>0||o.dead>0||p.immune>0||o.immune>0||p.cool>time)return;
+ const a=centre(p),target=centre(o),dist=length(delta(target,a));
+ if(dist>[56,78,7.6][w]||obstacle(a,target)<1)return;
+ const speed=[102,29,140][w];
+ const lead=plus(target,o.vel,Math.min(.38,dist/speed)*.84);
+ const dir=delta(lead,a),unit=dir.map(n=>n/Math.max(.01,length(dir)));
+ const end=plus(a,unit,Math.min(dist+(w===1?5:10),[63,83,8][w]));
+ const impact=plus(a,delta(end,a),Math.min(1,obstacle(a,end)));
+ const duration=length(delta(impact,a))/speed;
+ event([1,w,...a,...impact,i,duration]);
+ p.cool=time+[.105,1.72,.54][w];
+ shots.push({a,b:impact,i,w,duration:Math.max(.02,duration),age:0});
+}
+function hit(p,n,i){
+ if(p.dead>0||p.immune>0)return;
+ p.hp=Math.max(0,p.hp-n);
+ if(!p.hp){
+  p.dead=2.6;players[i].kills++;
+  event([2,3,...centre(p),0,0,0,i,0]);
+ }
+}
+function advance(dt){
+ time+=dt;
+ for(let i=0;i<2;i++){
+  const p=players[i];
+  if(p.dead>0){
+   p.dead=Math.max(0,p.dead-dt);
+   if(!p.dead){
+    const x=players[1-i].pos[0]>=0?-53:53;
+    p.pos=[x,0,0];p.yaw=x<0?90:270;p.hp=100;p.life++;p.immune=2;p.vel=[0,0,0];p.blocked=-1;
+   }
+   continue;
+  }
+  p.immune=Math.max(0,p.immune-dt);pickup(p);
+  if(!solo||!i)fire(i);
+ }
+ for(let j=shots.length-1;j>=0;j--){
+  const s=shots[j],o=players[1-s.i],q=delta(s.b,s.a);
+  const from=plus(s.a,q,s.age/s.duration);
+  s.age=Math.min(s.duration,s.age+dt);
+  const to=plus(s.a,q,s.age/s.duration);
+  const f=collide(from,to,[...centre(o),3.8,4.7,3.8]);
+  if(f===Infinity&&s.age<s.duration)continue;
+  const at=f===Infinity?to:plus(from,delta(to,from),f);
+  if(f!==Infinity||s.w===1||obstacle(from,s.b)<=1)event([2,s.w,...at,0,0,0,s.i,0]);
+  if(f!==Infinity)hit(o,[5,64,82][s.w],s.i);
+  else if(s.w===1){
+   const dist=length(delta(at,centre(o)));
+   if(dist<8&&obstacle(plus(at,q,-.005),centre(o))>=1)hit(o,Math.ceil(44*(1-dist/8)),s.i);
+  }
+  shots.splice(j,1);
+ }
 }
 window.duelPose=(x,y,z,a)=>{
+ if(!d[0])return;
  const now=performance.now();
- if(!ch||ch.readyState!=='open'||finish||now-lastTx<40||ch.bufferedAmount>4096)return;
- lastTx=now;mine=track(mine,x,y,z);ch.send(JSON.stringify([d[1],x,y,z,a]));check();
+ if(host){
+  if(now-lastTx>=35)move(players[0],x,y,z,a);
+  advance(clamp((now-previous)/1000,0,.1));previous=now;sync();
+ }
+ if(now-lastTx<35)return;
+ lastTx=now;
+ if(!solo)send(host?packet():[4,d[1],x,y,z,a%360]);
 };
 })();
