@@ -23,7 +23,7 @@ async function run(fn){
 }
 function close(){
  epoch++;events.length=0;clearTimeout(timeout);clearInterval(watch);stopCamera();
- const old=pc;pc=null;ch=null;old?.close();d.fill(0);last='';solo=false;$('meters').hidden=true;$('swap').hidden=true;
+ const old=pc;pc=null;ch=null;old?.close();d.fill(0);last='';cpu=finished=solo=false;$('meters').hidden=true;$('swap').hidden=true;
  document.body.classList.remove('dueling');$('goal').textContent='';
  panel.hidden=true;pad.fill(0,1);canvas.focus();
 }
@@ -33,12 +33,13 @@ function action(i){
  if(window.paused&&i!==8)pad[8]=1;
 }
 function menu(){
+ if(finished)return;
  if(d[0]){
-  screen(solo?'武器練習':'対戦中',solo?'武器に近づいて「交換」。強化は自動取得。':'退出すると相手との接続が切れます。',[['戻る',()=>{panel.hidden=true;d[6]=0;canvas.focus();if(window.paused)pad[8]=1}],[window.muted?'音ON':'消音',()=>action(11)]]);
+  screen(cpu?'CPU対戦':solo?'武器練習':'対戦中',cpu?score()+'　3機先取':solo?'武器に近づいて「交換」。強化は自動取得。':'退出すると相手との接続が切れます。',[['戻る',()=>{panel.hidden=true;d[6]=0;canvas.focus();if(window.paused)pad[8]=1}],[window.muted?'音ON':'消音',()=>action(11)]]);
   $('cancel').textContent='退出';return;
  }
  close();$('cancel').textContent='閉じる';
- screen('QRで対戦','視界内で自動攻撃。武器は交換ボタンで取得。\n片方が親機、もう片方が参加を選びます。\n接続先の確認にCloudflare STUNを使います。\nQRは対戦相手だけに見せてください。',[['親機になる',()=>start(true)],['参加する',()=>start(false)],['武器練習',()=>{host=true;solo=true;begin()}],['マップ切替',()=>action(9)],['リセット',()=>action(10)],[window.muted?'音ON':'消音',()=>action(11)]]);
+ screen('対戦メニュー','CPU対戦は3機先取。視界内で自動攻撃。\n通信対戦は親機と参加を選び、QRを交換します。\n接続先の確認にCloudflare STUNを使います。\nQRは対戦相手だけに見せてください。',[['CPU対戦',startCPU],['親機になる',()=>start(true)],['参加する',()=>start(false)],['武器練習',()=>{host=true;solo=true;begin()}],['マップ切替',()=>action(9)],['リセット',()=>action(10)],[window.muted?'音ON':'消音',()=>action(11)]]);
 }
 $('cancel').onclick=()=>{close();if(window.paused)pad[8]=1};$('battle').onclick=menu;
 addEventListener('keydown',e=>{if(!e.repeat&&e.code==='KeyP'&&panel.hidden)menu()});
@@ -169,10 +170,12 @@ function fighter(i){
 function begin(){
  clearTimeout(timeout);stopCamera();panel.hidden=true;code.replaceChildren();canvas.focus();pad.fill(0,1);
  document.body.classList.add('dueling');$('cancel').textContent='退出';$('meters').hidden=false;
+ feedback.reset();
  time=0;previous=lastRx=performance.now();lastTx=0;hudKey='';prevHP=100;
  players=[fighter(0),fighter(1)];shots.length=events.length=drops.length=0;
+ if(cpu)players[0].life=(d[1]||0)+1;
  for(const s of [-1,1])drops.push([1,s*53,0,0],[2,s*67,0,12*s]);
- if(solo)players[1].pos=[8,0,0];
+ if(solo&&!cpu)players[1].pos=[8,0,0];
  timers.fill(0);d[700]=cores.length;cores.flat().forEach((x,i)=>d[701+i]=x);
  lastUp=0;localSight=false;
  d[0]=host?1:2;d[6]=0;d[100]=platforms.length;platforms.flat().forEach((x,i)=>d[101+i]=x);
@@ -210,12 +213,13 @@ function sync(){
  const pending=nearby(me);
  $('swap').hidden=pending<0||!panel.hidden;
  if(pending>=0)$('swap').textContent=weapons[drops[pending][0]]+' に交換'+(mobile?'':' [F]');
+ feedback.update(me,opp,sight,sight&&dist<=reach(me));
  const guide=opp.dead?'撃破':!sight?'LOST':(dist<=reach(me)?'LOCK ':'射程外 ')+Math.round(dist)+'m';
  const info=me.dead>0?'再出撃 '+Math.ceil(me.dead):weapons[me.w]+(me.immune>0?'　保護中':'');
  const key=[guide,info,me.hp,sight?opp.hp:0,me.kills,opp.kills,...me.up].join('|');
  if(hudKey!==key){
   hudKey=key;
-  $('goal').textContent=info;
+  $('goal').textContent=cpu?'CPU '+opp.kills+'/3　'+info:info;
   $('ownHP').style.width=100*me.hp/maxHP(me)+'%';$('foeHP').style.width=(sight?100*opp.hp/maxHP(opp):0)+'%';
   $('ownName').textContent='HP '+me.hp+'/'+maxHP(me)+'　撃破 '+me.kills;
   $('foeName').textContent=(sight?'敵 '+opp.hp+'  ':'')+guide;
@@ -237,7 +241,9 @@ function event(a){if(events.length<96)events.push(a);if(!solo)send(a)}
 window.combatPop=()=>{
  const e=events.shift();if(!e)return 0;
  for(let i=1;i<e.length;i++)d[49+i]=e[i];
- if(!host)d[57]=1-d[57];return e[0];
+ if(!host)d[57]=1-d[57];
+ if(e[0]===1&&d[57]===0)feedback.fire();
+ return e[0];
 };
 function packet(){
  const fields=p=>[...p.pos,p.yaw,p.life,p.w,p.hp,p.kills,p.dead,p.immune,...p.up,+visible(p)];
@@ -312,8 +318,8 @@ function fire(i){
  const impact=plus(a,delta(end,a),Math.min(1,obstacle(a,end)));
  const duration=length(delta(impact,a))/speed;
  event([1,w,...a,...impact,i,duration]);
- p.cool=time+[.098,1.37,.49][w]/(w===2?1+.1*p.up[2]:1);
- shots.push({a,b:impact,i,w,power:1+.19*p.up[0],radius:10+p.up[1],duration:Math.max(.02,duration),age:0});
+ p.cool=time+[.098,1.95,.49][w]/(w===2?1+.1*p.up[2]:1);
+ shots.push({a,b:impact,i,w,power:1+.19*p.up[0],radius:6+.5*p.up[1],duration:Math.max(.02,duration),age:0});
 }
 function hit(p,n,i){
  if(p.dead>0||p.immune>0)return;
@@ -323,8 +329,68 @@ function hit(p,n,i){
   event([2,3,...centre(p),0,0,0,i,0]);
  }
 }
+let cpu=false,finished=false,decision;
+const winScore=3;
+function startCPU(){
+ host=solo=cpu=true;
+ finished=false;
+ decision={next:0,lock:null,strafe:1,turn:0,dx:0,dz:0,lift:0};
+ begin();
+ if(window.paused)pad[8]=1;
+}
+function score(){
+ return '自機 '+players[0].kills+'　–　'+players[1].kills+' CPU';
+}
+function finishCPU(){
+ finished=true;
+ const [me,bot]=players;
+ const title=me.kills===bot.kills?'引き分け':me.kills>bot.kills?'勝利！':'敗北';
+ const id=epoch;
+ setTimeout(()=>{
+  if(id!==epoch||!finished)return;
+  screen(title,score(),[['再戦',startCPU],['メニュー',()=>{close();menu()}]]);
+ },1350);
+}
+// Recompute steering at 8 Hz. Fly above obstacles before crossing their footprint.
+const flightBoxes=platforms.map(([x,y,z,w,h,l])=>[x,y,z,w+4,h+4.5,l+4]);
+function pilot(dt){
+ const [target,bot]=players,b=decision;
+ if(bot.dead||target.dead){
+  bot.seen=false;b.lock=null;b.next=0;bot.vel.fill(0);return;
+ }
+ const [x,y,z]=bot.pos;
+ const [dx,,dz]=delta(target.pos,bot.pos);
+ const range=Math.max(.01,Math.hypot(dx,dz));
+ if(time>=b.next){
+  b.next=time+.125;
+  if(time>=b.turn){b.strafe*=-1;b.turn=time+1.6+Math.random()*1.2}
+  const blocked=obstacle(centre(bot),centre(target))<1;
+  const forward=blocked||range>39?15:range<22?-8:0;
+  const side=b.strafe*(forward>0?3:9);
+  b.dx=(forward*dx-side*dz)/range;
+  b.dz=(forward*dz+side*dx)/range;
+  b.lift=blocked?21:clamp(target.pos[1]+2,0,23);
+ }
+ const yaw=Math.atan2(dx,dz)*180/Math.PI;
+ const diff=(yaw-bot.yaw+540)%360-180;
+ bot.yaw=(bot.yaw+clamp(diff,-145*dt,145*dt)+360)%360;
+ const nx=clamp(x+b.dx*dt,-136,136),nz=clamp(z+b.dz*dt,-126,126);
+ let floor=0;
+ for(const [u,h,v,w,height,l] of flightBoxes){
+  if(Math.abs(nx-u)<=w/2&&Math.abs(nz-v)<=l/2)floor=Math.max(floor,h+height/2-2.25+.25);
+ }
+ const ny=y+clamp(Math.max(floor,b.lift)-y,-9*dt,13*dt);
+ const pos=y<floor?[x,ny,z]:[nx,ny,nz];
+ bot.vel=delta(pos,bot.pos).map(n=>n/Math.max(.001,dt));
+ bot.pos=pos;
+ bot.seen=Math.abs(diff)<16&&obstacle(centre(bot),centre(target))>=1;
+ bot.sightAt=time;
+ if(!bot.seen||range>reach(bot)||target.immune>0)b.lock=null;
+ else if(b.lock===null)b.lock=time+.55;
+}
 function advance(dt){
  time+=dt;
+ if(cpu)pilot(dt);
  for(let i=0;i<2;i++){
   const p=players[i];
   if(p.dead>0){
@@ -337,7 +403,7 @@ function advance(dt){
    continue;
   }
   p.immune=Math.max(0,p.immune-dt);pickup(p);
-  if(!solo||!i)fire(i);
+  if(!solo||!i||(cpu&&decision.lock!==null&&time>=decision.lock&&(time-decision.lock)%1.55<.64))fire(i);
  }
  cores.forEach((_,i)=>d[1100+i]=+(timers[i]<=time));
  for(let j=shots.length-1;j>=0;j--){
@@ -349,21 +415,23 @@ function advance(dt){
   if(f===Infinity&&s.age<s.duration)continue;
   const at=f===Infinity?to:plus(from,delta(to,from),f);
   if(f!==Infinity||s.w===1||obstacle(from,s.b)<=1)event([2,s.w,...at,0,0,0,s.i,0]);
-  if(f!==Infinity)hit(o,Math.round([5,79,92][s.w]*s.power),s.i);
+  if(f!==Infinity)hit(o,Math.round([5,62,92][s.w]*s.power),s.i);
   else if(s.w===1){
    const dist=length(delta(at,centre(o)));
-   if(dist<s.radius&&obstacle(plus(at,q,-.005),centre(o))>=1)hit(o,Math.ceil(65*s.power*(1-dist/s.radius)),s.i);
+   if(dist<s.radius&&obstacle(plus(at,q,-.005),centre(o))>=1)hit(o,Math.ceil(38*s.power*(1-dist/s.radius)),s.i);
   }
   shots.splice(j,1);
  }
 }
 window.duelPose=(x,y,z,a,seen)=>{
- if(!d[0])return;
+ if(!d[0]||finished)return;
+ if(cpu&&(!panel.hidden||window.paused)){previous=performance.now();return;}
  localSight=!!seen&&panel.hidden;
  const now=performance.now();
  if(host){
   if(now-lastTx>=35)move(players[0],x,y,z,a,localSight);
   advance(clamp((now-previous)/1000,0,.1));previous=now;sync();
+  if(cpu&&players.some(p=>p.kills>=winScore))finishCPU();
  }
  if(now-lastTx<35)return;
  lastTx=now;

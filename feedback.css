@@ -1,0 +1,12 @@
+#combat{display:none;position:fixed;inset:0;pointer-events:none;place-items:center;text-shadow:0 1px 4px #000;font:bold 12px system-ui}
+.dueling #combat{display:grid}
+#combat>*{position:absolute}
+#bearing{top:max(12px,env(safe-area-inset-top));background:#091d2bea;color:#ffe9ad;border:1px solid #ffce7377;border-radius:16px;padding:5px 14px;letter-spacing:.12em}
+@media(max-width:900px){#bearing{right:max(14px,env(safe-area-inset-right));top:max(52px,calc(env(safe-area-inset-top) + 42px))}}
+#aim{width:60px;height:60px;border:2px dashed #ffd272;border-radius:50%;text-align:center;line-height:150px;color:#ffe398;box-shadow:0 0 3px #000}
+#aim.ready{border:2px solid #ff594a;color:#ffb9a6}
+#flash,#hit,#result{opacity:0}
+#flash{width:88px;height:88px;background:radial-gradient(transparent 30%,#ffcb6588 51%,transparent 70%)}
+#hit{margin-left:125px;color:#ffdd8c;font:bold 19px monospace}
+#result{bottom:61%;padding:8px 22px;background:linear-gradient(90deg,transparent,#34160eef 20% 80%,transparent);color:#ffd68c;font:bold clamp(16px,3vw,32px) system-ui;letter-spacing:.09em}
+@media(prefers-reduced-motion:reduce){#flash{display:none}}
